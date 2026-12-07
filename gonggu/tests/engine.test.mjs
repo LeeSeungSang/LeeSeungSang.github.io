@@ -8,6 +8,8 @@ import {
   computeTransfers,
   computeMonthSummary,
   buildKakaoSummary,
+  buildPrintSheet,
+  defaultPrintLabel,
   distributeEvenly,
   findPurchasesMissingMembers,
   inferMeal,
@@ -415,4 +417,140 @@ test('11. 사용자 시나리오(기본 allocated): 햇반 24·닭 30, 2명, 승
   assert.equal(ledger.transfers[0].from, 'A');
   assert.equal(ledger.transfers[0].to, 'B');
   assert.equal(ledger.transfers[0].amount, 18000);
+});
+
+test('12. 인쇄용 체크표: 사용자 예시 (remaining vs allocated + preStruck)', () => {
+  const members2 = {
+    A: { name: '승상', color: '#2563EB', active: true, joinedAt: 1 },
+    B: { name: '진석', color: '#EA580C', active: true, joinedAt: 2 },
+  };
+  const group = { name: '자취방 공구', members: members2, settings: { ownershipMode: 'allocated' } };
+  const purchases = [
+    { id: 'p1', itemId: 'rice', totalQty: 24, totalPrice: 24000, paidBy: 'A', allocations: { A: 12, B: 12 }, date: '2026-12-01', createdAt: 1 },
+    { id: 'p2', itemId: 'chicken', totalQty: 30, totalPrice: 60000, paidBy: 'B', allocations: { A: 15, B: 15 }, date: '2026-12-01', createdAt: 2 },
+  ];
+  const logs = [
+    { id: 'l1', itemId: 'rice', memberId: 'A', qty: 3, date: '2026-12-07', createdAt: 10 },
+  ];
+  const ledger = computeLedger({ group, items: baseItems, purchases, logs });
+
+  assert.equal(defaultPrintLabel('밥'), '밥');
+  assert.equal(defaultPrintLabel('닭가슴살'), '닭가');
+
+  // remaining 기준: 승상 밥 9칸·닭 15칸, 진석 밥 12칸·닭 15칸
+  const remSheet = buildPrintSheet(
+    { group, items: baseItems, ledger },
+    { basis: 'remaining', labels: { chicken: '닭찌' } }
+  );
+  assert.equal(remSheet.mode, 'allocated');
+  assert.equal(remSheet.blocks.length, 2);
+  const [bA, bB] = remSheet.blocks;
+  assert.equal(bA.name, '승상');
+  assert.equal(bA.columns.find((c) => c.itemId === 'rice').cells.length, 9);
+  assert.equal(bA.columns.find((c) => c.itemId === 'chicken').cells.length, 15);
+  assert.equal(bA.columns.find((c) => c.itemId === 'chicken').label, '닭찌');
+  assert.equal(bA.columns.find((c) => c.itemId === 'rice').cells.every((c) => !c.preStruck), true);
+
+  assert.equal(bB.name, '진석');
+  assert.equal(bB.columns.find((c) => c.itemId === 'rice').cells.length, 12);
+  assert.equal(bB.columns.find((c) => c.itemId === 'chicken').cells.length, 15);
+
+  // allocated 기준: 승상 밥 12칸 중 앞 3칸 preStruck
+  const allocSheet = buildPrintSheet(
+    { group, items: baseItems, ledger },
+    { basis: 'allocated' }
+  );
+  const aRiceCells = allocSheet.blocks[0].columns.find((c) => c.itemId === 'rice').cells;
+  assert.equal(aRiceCells.length, 12);
+  assert.equal(aRiceCells.filter((c) => c.preStruck).length, 3);
+  assert.deepEqual(
+    aRiceCells.slice(0, 4).map((c) => ({ index: c.index, preStruck: c.preStruck })),
+    [
+      { index: 1, preStruck: true },
+      { index: 2, preStruck: true },
+      { index: 3, preStruck: true },
+      { index: 4, preStruck: false },
+    ]
+  );
+});
+
+test('13. 인쇄용 체크표: 50칸 열 접기 (25+25), 0개·초과 처리, pooled 공동 블록', () => {
+  // (a) 50칸 열 접기 (기본 maxCellsPerColumn=38 -> 25 + 25)
+  const group50 = {
+    name: '대용량',
+    members: { A: { name: '승상', color: '#2563EB', active: true, joinedAt: 1 } },
+    settings: { ownershipMode: 'allocated' },
+  };
+  const ledger50 = computeLedger({
+    group: group50,
+    items: [baseItems[0]],
+    purchases: [
+      { id: 'p1', itemId: 'rice', totalQty: 50, totalPrice: 50000, paidBy: 'A', allocations: { A: 50 }, date: '2026-12-01', createdAt: 1 },
+    ],
+    logs: [],
+  });
+  const sheet50 = buildPrintSheet({ group: group50, items: [baseItems[0]], ledger: ledger50 });
+  const cols50 = sheet50.blocks[0].columns;
+  assert.equal(cols50.length, 2);
+  assert.equal(cols50[0].segment, 0);
+  assert.equal(cols50[1].segment, 1);
+  assert.equal(cols50[0].cells.length, 25);
+  assert.equal(cols50[1].cells.length, 25);
+  assert.equal(cols50[0].cells[0].index, 1);
+  assert.equal(cols50[0].cells[24].index, 25);
+  assert.equal(cols50[1].cells[0].index, 26);
+  assert.equal(cols50[1].cells[24].index, 50);
+
+  // (b) 0개 및 초과 처리: 열 제외 + summary에 count=0 / over=2 기록
+  const groupEdge = {
+    name: '경계 테스트',
+    members: { A: { name: '승상', color: '#2563EB', active: true, joinedAt: 1 } },
+    settings: { ownershipMode: 'allocated' },
+  };
+  const ledgerEdge = computeLedger({
+    group: groupEdge,
+    items: baseItems,
+    purchases: [
+      { id: 'p1', itemId: 'rice', totalQty: 5, totalPrice: 5000, paidBy: 'A', allocations: { A: 5 }, date: '2026-12-01', createdAt: 1 },
+      { id: 'p2', itemId: 'chicken', totalQty: 3, totalPrice: 6000, paidBy: 'A', allocations: { A: 3 }, date: '2026-12-01', createdAt: 2 },
+    ],
+    logs: [
+      { id: 'l1', itemId: 'rice', memberId: 'A', qty: 5, date: '2026-12-02', createdAt: 3 }, // 남음 0
+      { id: 'l2', itemId: 'chicken', memberId: 'A', qty: 5, date: '2026-12-02', createdAt: 4 }, // 초과 2
+    ],
+  });
+  const sheetEdge = buildPrintSheet({ group: groupEdge, items: baseItems, ledger: ledgerEdge }, { basis: 'remaining' });
+  assert.equal(sheetEdge.blocks[0].columns.length, 0);
+  const riceSum = sheetEdge.blocks[0].summary.find((s) => s.itemId === 'rice');
+  const chkSum = sheetEdge.blocks[0].summary.find((s) => s.itemId === 'chicken');
+  assert.equal(riceSum.count, 0);
+  assert.equal(riceSum.over, 0);
+  assert.equal(chkSum.count, 0);
+  assert.equal(chkSum.over, 2);
+
+  // (c) pooled 모드: 공동 블록 1개에 전체 남은 수량만큼 칸 생성
+  const groupPool = {
+    name: '같이 먹기 방',
+    members: baseMembers,
+    settings: { ownershipMode: 'pooled', pricingMethod: 'fifo' },
+  };
+  const ledgerPool = computeLedger({
+    group: groupPool,
+    items: baseItems,
+    purchases: [
+      { id: 'p1', itemId: 'rice', totalQty: 20, totalPrice: 20000, paidBy: 'A', date: '2026-12-01', createdAt: 1 },
+      { id: 'p2', itemId: 'chicken', totalQty: 10, totalPrice: 20000, paidBy: 'B', date: '2026-12-01', createdAt: 2 },
+    ],
+    logs: [
+      { id: 'l1', itemId: 'rice', memberId: 'A', qty: 6, date: '2026-12-02', createdAt: 3 },
+      { id: 'l2', itemId: 'chicken', memberId: 'B', qty: 4, date: '2026-12-02', createdAt: 4 },
+    ],
+  });
+  const sheetPool = buildPrintSheet({ group: groupPool, items: baseItems, ledger: ledgerPool });
+  assert.equal(sheetPool.mode, 'pooled');
+  assert.equal(sheetPool.blocks.length, 1);
+  assert.equal(sheetPool.blocks[0].memberId, null);
+  assert.equal(sheetPool.blocks[0].name, '공동');
+  assert.equal(sheetPool.blocks[0].columns.find((c) => c.itemId === 'rice').cells.length, 14);
+  assert.equal(sheetPool.blocks[0].columns.find((c) => c.itemId === 'chicken').cells.length, 6);
 });

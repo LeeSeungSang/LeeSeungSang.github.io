@@ -305,6 +305,7 @@ export function renderGroupTab({
   onOpenIdentitySheet,
   onUpsertItem,
   onUpdateSettings,
+  onOpenPrint,
   onResetDemo,
   onLeaveRoom,
 }) {
@@ -710,5 +711,13 @@ export function renderGroupTab({
     )
   );
 
-  return el('div', { className: 'form-stack' }, shareCard, membersCard, itemsCard, optionsCard, dataCard);
+  const printEntryBtn = onOpenPrint
+    ? el(
+        'button',
+        { type: 'button', className: 'btn btn-soft btn-block', onClick: onOpenPrint },
+        '🖨 인쇄용 체크표 열기'
+      )
+    : null;
+
+  return el('div', { className: 'form-stack' }, shareCard, printEntryBtn, membersCard, itemsCard, optionsCard, dataCard);
 }

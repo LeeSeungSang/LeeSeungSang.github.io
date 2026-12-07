@@ -1279,6 +1279,427 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+/* ================================
+   Printable Wall Check Sheet (R4)
+   ================================ */
+
+.app-shell.print-mode {
+  max-width: 1180px;
+}
+
+.print-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.print-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: calc(8px + var(--safe-top)) 14px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.print-topbar-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.print-workspace {
+  padding: 12px 14px calc(28px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (min-width: 1040px) {
+  .print-workspace {
+    display: grid;
+    grid-template-columns: 330px minmax(0, 1fr);
+    align-items: start;
+    gap: 20px;
+    padding: 18px 20px 36px;
+  }
+}
+
+.print-pooled-note {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.print-check-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.print-check-pill {
+  min-height: 40px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.print-check-pill.checked {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
+.print-check-pill input[type="checkbox"] {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+
+.print-item-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.print-item-opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.print-item-opt-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.print-item-opt-check input[type="checkbox"] {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+}
+
+.input.print-short-input {
+  width: 82px;
+  min-height: 40px;
+  padding: 6px 8px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.print-preview-area {
+  min-width: 0;
+}
+
+.print-preview-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 2px 10px;
+}
+
+.print-preview-inner {
+  display: inline-block;
+  min-width: 100%;
+}
+
+/* Paper preview: ALWAYS white paper + black ink even in Dark Mode */
+.print-paper {
+  background: #FFFFFF;
+  color: #111111;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  box-shadow: var(--shadow-md);
+  width: 190mm;
+  min-height: 120mm;
+  padding: 9mm 9mm 8mm;
+  margin: 0 auto;
+  font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", -apple-system, sans-serif;
+  line-height: 1.25;
+}
+
+.print-paper-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 3mm;
+  margin-bottom: 5mm;
+  border-bottom: 0.5pt solid #888888;
+}
+
+.print-paper-title {
+  font-size: 10pt;
+  font-weight: 700;
+  color: #111111;
+}
+
+.print-paper-meta {
+  font-size: 8pt;
+  color: #555555;
+  white-space: nowrap;
+}
+
+.print-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8mm 10mm;
+  align-items: flex-start;
+}
+
+.print-block {
+  break-inside: avoid;
+  page-break-inside: avoid;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2.2mm;
+}
+
+.print-block-head {
+  display: flex;
+  align-items: center;
+  gap: 1.8mm;
+  flex-wrap: wrap;
+}
+
+.print-member-dot {
+  width: 2.4mm;
+  height: 2.4mm;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-member-name {
+  font-size: 11pt;
+  font-weight: 800;
+  color: #111111;
+}
+
+.print-member-summary {
+  font-size: 8.5pt;
+  color: #444444;
+  font-variant-numeric: tabular-nums;
+}
+
+.print-cols {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.print-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 22mm;
+}
+
+.print-col-adjacent {
+  margin-left: -0.4pt;
+}
+
+.print-col-head {
+  border: 0.4pt solid #555555;
+  padding: 1.2mm 2mm;
+  text-align: center;
+  font-size: 8.5pt;
+  font-weight: 700;
+  color: #111111;
+  background: transparent;
+}
+
+.print-col-cells {
+  display: flex;
+  flex-direction: column;
+}
+
+.print-cell {
+  border: 0.4pt solid #777777;
+  border-top: none;
+  height: 6.5mm;
+  padding: 0 2mm 0 1.2mm;
+  display: flex;
+  align-items: center;
+  gap: 1.4mm;
+  font-size: 8.5pt;
+  color: #111111;
+  background: transparent;
+  position: relative;
+}
+
+.print-paper.size-normal .print-col {
+  min-width: 26mm;
+}
+
+.print-paper.size-normal .print-col-head {
+  font-size: 10pt;
+  padding: 1.6mm 2.4mm;
+}
+
+.print-paper.size-normal .print-cell {
+  height: 9mm;
+  font-size: 10.5pt;
+  gap: 1.8mm;
+  padding: 0 2.4mm 0 1.5mm;
+}
+
+.print-cell-num {
+  width: 4.5mm;
+  text-align: right;
+  font-size: 6.5pt;
+  color: #777777;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.print-paper.size-normal .print-cell-num {
+  width: 5.2mm;
+  font-size: 7.5pt;
+}
+
+.print-cell-box {
+  width: 2.6mm;
+  height: 2.6mm;
+  border: 0.5pt solid #333333;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.print-paper.size-normal .print-cell-box {
+  width: 3.2mm;
+  height: 3.2mm;
+}
+
+.print-cell-label {
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.print-cell.pre-struck {
+  color: #888888;
+  background-image: linear-gradient(
+    to bottom right,
+    transparent calc(50% - 0.5pt),
+    #888888 calc(50% - 0.5pt),
+    #888888 calc(50% + 0.5pt),
+    transparent calc(50% + 0.5pt)
+  );
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.print-cell.pre-struck .print-cell-box {
+  border-color: #999999;
+}
+
+.print-empty-block {
+  font-size: 8.5pt;
+  color: #777777;
+  padding: 2mm 0;
+}
+
+.print-empty-sheet {
+  padding: 18mm 0;
+  text-align: center;
+  color: #666666;
+  font-size: 10pt;
+}
+
+.print-paper-footer {
+  margin-top: 6mm;
+  padding-top: 2.5mm;
+  border-top: 0.3pt solid #BBBBBB;
+  text-align: right;
+  font-size: 8pt;
+  color: #555555;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@media print {
+  html, body {
+    background: #FFFFFF !important;
+    color: #111111 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    /* Screen styles make html/body scroll containers (overflow-x: hidden forces
+       overflow-y: auto); in print that paints a scrollbar onto the paper. */
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  .no-print,
+  .app-header,
+  .bottom-nav,
+  .inapp-banner,
+  .toast-root,
+  .sheet-root {
+    display: none !important;
+  }
+
+  .app-shell,
+  .app-shell.print-mode,
+  .print-page,
+  .print-workspace,
+  .print-preview-area,
+  .print-preview-scroll,
+  .print-preview-inner {
+    display: block !important;
+    max-width: none !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #FFFFFF !important;
+    overflow: visible !important;
+  }
+
+  .print-paper {
+    width: 100% !important;
+    min-height: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
+
 /* Forms */
 .form-stack {
   display: flex;

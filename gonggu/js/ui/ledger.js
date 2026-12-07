@@ -516,6 +516,7 @@ export function renderLedgerTab({
   onDeletePurchase,
   onAddSettlement,
   onDeleteSettlement,
+  onOpenPrint,
 }) {
   const { group, items, purchases, settlements } = state;
   const settings = ledger.settings;
@@ -682,19 +683,30 @@ export function renderLedgerTab({
       : null
   );
 
-  // 2) Item Status Table Card (Spec E: allocated shows 남은 몫 / 배분)
+  // 2) Item Status Table Card (Spec E: allocated shows 남은 몫 / 배분 + R4 Print button)
   const statusCard = el(
     'section',
     { className: 'card' },
     el(
       'div',
       { className: 'card-header' },
-      el('h2', { className: 'card-title' }, '품목별 현황'),
       el(
-        'span',
-        { className: 'card-subtitle' },
-        settings.ownershipMode === 'allocated' ? '남은 몫 / 배분' : '소비 수량'
-      )
+        'div',
+        null,
+        el('h2', { className: 'card-title' }, '품목별 현황'),
+        el(
+          'div',
+          { className: 'card-subtitle' },
+          settings.ownershipMode === 'allocated' ? '남은 몫 / 배분' : '소비 수량'
+        )
+      ),
+      onOpenPrint
+        ? el(
+            'button',
+            { type: 'button', className: 'btn btn-soft btn-sm', onClick: onOpenPrint },
+            '🖨 인쇄용 체크표'
+          )
+        : null
     ),
     visibleItems.length === 0
       ? el('div', { className: 'empty-state' }, '등록된 품목이 없습니다.')

@@ -625,3 +625,181 @@ export function buildKakaoSummary({ group = {}, items = [], ledger }) {
 
   return lines.join('\n');
 }
+
+/**
+ * Default short label for printable wall check sheet cells (<=3 chars kept, else first 2 chars).
+ */
+export function defaultPrintLabel(itemName) {
+  const chars = Array.from(String(itemName || '').trim());
+  if (chars.length === 0) return '품목';
+  if (chars.length <= 3) return chars.join('');
+  return chars.slice(0, 2).join('');
+}
+
+function splitPrintColumn(itemId, label, totalCells, preStruckCount, maxPerCol) {
+  if (totalCells <= 0) return [];
+  const limit = Math.max(1, Math.round(Number(maxPerCol) || 38));
+  const allCells = [];
+  for (let i = 1; i <= totalCells; i += 1) {
+    allCells.push({
+      index: i,
+      preStruck: i <= preStruckCount,
+    });
+  }
+
+  if (totalCells <= limit) {
+    return [{ itemId, label, cells: allCells, segment: 0 }];
+  }
+
+  const segCount = Math.ceil(totalCells / limit);
+  const base = Math.floor(totalCells / segCount);
+  const rem = totalCells % segCount;
+  const cols = [];
+  let cursor = 0;
+
+  for (let s = 0; s < segCount; s += 1) {
+    const segLen = base + (s < rem ? 1 : 0);
+    cols.push({
+      itemId,
+      label,
+      cells: allCells.slice(cursor, cursor + segLen),
+      segment: s,
+    });
+    cursor += segLen;
+  }
+
+  return cols;
+}
+
+/**
+ * Build pure data model for the printable wall check sheet (no DOM / Firebase dependencies).
+ */
+export function buildPrintSheet(
+  { group = {}, items = [], ledger } = {},
+  {
+    basis = 'remaining',
+    memberIds = null,
+    itemIds = null,
+    labels = {},
+    maxCellsPerColumn = 38,
+  } = {}
+) {
+  const effectiveLedger = ledger || computeLedger({ group, items });
+  const mode = effectiveLedger.settings.ownershipMode === 'pooled' ? 'pooled' : 'allocated';
+  const effectiveBasis = basis === 'allocated' ? 'allocated' : 'remaining';
+  const membersMap = group.members || {};
+
+  const sortedItems = [...(items || [])].sort(
+    (a, b) =>
+      Number(a.sortOrder || 0) - Number(b.sortOrder || 0) ||
+      Number(a.createdAt || 0) - Number(b.createdAt || 0)
+  );
+  const itemById = new Map(sortedItems.map((it) => [it.id, it]));
+
+  const selectedItems = Array.isArray(itemIds)
+    ? itemIds.map((id) => itemById.get(id)).filter(Boolean)
+    : sortedItems.filter((it) => !it.archived);
+
+  const labelFor = (item) => {
+    const custom = labels && typeof labels[item.id] === 'string' ? labels[item.id].trim() : '';
+    if (custom) return Array.from(custom).slice(0, 4).join('');
+    return defaultPrintLabel(item.name);
+  };
+
+  if (mode === 'pooled') {
+    const summary = [];
+    const columns = [];
+
+    for (const item of selectedItems) {
+      const st = effectiveLedger.itemStats[item.id] || {
+        totalPurchasedQty: 0,
+        totalConsumedQty: 0,
+        remainingQty: 0,
+      };
+      const label = labelFor(item);
+      const purchased = Math.max(0, Math.round(Number(st.totalPurchasedQty) || 0));
+      const consumed = Math.max(0, Math.round(Number(st.totalConsumedQty) || 0));
+      const rem = Math.round(Number(st.remainingQty ?? purchased - consumed));
+      const over = rem < 0 ? -rem : 0;
+
+      if (effectiveBasis === 'allocated') {
+        const preStruck = Math.min(purchased, consumed);
+        summary.push({ itemId: item.id, label, count: purchased, consumed, over });
+        columns.push(...splitPrintColumn(item.id, label, purchased, preStruck, maxCellsPerColumn));
+      } else {
+        const count = Math.max(0, rem);
+        summary.push({ itemId: item.id, label, count, consumed, over });
+        columns.push(...splitPrintColumn(item.id, label, count, 0, maxCellsPerColumn));
+      }
+    }
+
+    return {
+      mode: 'pooled',
+      blocks: [
+        {
+          memberId: null,
+          name: '공동',
+          color: null,
+          summary,
+          columns,
+        },
+      ],
+    };
+  }
+
+  // Allocated mode: one block per selected member
+  const sortedActiveMemberIds = Object.entries(membersMap)
+    .filter(([, m]) => m && m.active !== false)
+    .sort(([, a], [, b]) => Number(a.joinedAt || 0) - Number(b.joinedAt || 0))
+    .map(([id]) => id);
+
+  const selectedMemberIds = Array.isArray(memberIds)
+    ? memberIds.filter((id) => Boolean(membersMap[id]))
+    : sortedActiveMemberIds;
+
+  const blocks = selectedMemberIds.map((mId) => {
+    const m = membersMap[mId] || { name: '알 수 없음', color: '#64748B' };
+    const summary = [];
+    const columns = [];
+
+    for (const item of selectedItems) {
+      const st = effectiveLedger.itemStats[item.id] || {
+        allocatedByMember: {},
+        consumedByMember: {},
+        remainingByMember: {},
+      };
+      const label = labelFor(item);
+      const alloc = Math.max(0, Math.round(Number(st.allocatedByMember?.[mId]) || 0));
+      const consumed = Math.max(0, Math.round(Number(st.consumedByMember?.[mId]) || 0));
+      const rem = Math.round(
+        st.remainingByMember && mId in st.remainingByMember
+          ? Number(st.remainingByMember[mId])
+          : alloc - consumed
+      );
+      const over = rem < 0 ? -rem : 0;
+
+      if (effectiveBasis === 'allocated') {
+        const preStruck = Math.min(alloc, consumed);
+        summary.push({ itemId: item.id, label, count: alloc, consumed, over });
+        columns.push(...splitPrintColumn(item.id, label, alloc, preStruck, maxCellsPerColumn));
+      } else {
+        const count = Math.max(0, rem);
+        summary.push({ itemId: item.id, label, count, consumed, over });
+        columns.push(...splitPrintColumn(item.id, label, count, 0, maxCellsPerColumn));
+      }
+    }
+
+    return {
+      memberId: mId,
+      name: m.name || '알 수 없음',
+      color: m.color || null,
+      summary,
+      columns,
+    };
+  });
+
+  return {
+    mode: 'allocated',
+    blocks,
+  };
+}

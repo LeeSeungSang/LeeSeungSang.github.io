@@ -14,11 +14,12 @@ import { renderTodayTab } from './ui/today.js';
 import { renderCalendarTab } from './ui/calendar.js';
 import { renderLedgerTab } from './ui/ledger.js';
 import { renderGroupTab } from './ui/group.js';
+import { renderPrintTab } from './ui/print.js';
 
 const IDENTITY_KEY = 'gonggu_v1_identities';
 const RECENT_KEY = 'gonggu_v1_recent_groups';
 const INAPP_DISMISSED_KEY = 'gonggu_v1_inapp_dismissed';
-const VALID_TABS = new Set(['today', 'calendar', 'ledger', 'group']);
+const VALID_TABS = new Set(['today', 'calendar', 'ledger', 'group', 'print']);
 
 function readJsonStorage(key, fallback) {
   try {
@@ -82,11 +83,13 @@ function parseRoute() {
   }
 
   const rawHash = (window.location.hash || '').replace(/^#/, '');
-  if (!rawHash) return { groupId: null, tab: 'today' };
+  if (!rawHash) return { groupId: null, tab: 'today', basis: null, size: null };
 
   const parts = rawHash.split('&').filter(Boolean);
   let groupId = null;
   let tab = 'today';
+  let basis = null;
+  let size = null;
 
   for (const part of parts) {
     if (part === 'demo') {
@@ -96,10 +99,16 @@ function parseRoute() {
     } else if (part.startsWith('tab=')) {
       const t = decodeURIComponent(part.slice(4)).trim();
       if (VALID_TABS.has(t)) tab = t;
+    } else if (part.startsWith('basis=')) {
+      const b = decodeURIComponent(part.slice(6)).trim();
+      if (b === 'remaining' || b === 'allocated') basis = b;
+    } else if (part.startsWith('size=')) {
+      const s = decodeURIComponent(part.slice(5)).trim();
+      if (s === 'small' || s === 'normal') size = s;
     }
   }
 
-  return { groupId, tab };
+  return { groupId, tab, basis, size };
 }
 
 function buildHash(groupId, tab = 'today') {
@@ -132,6 +141,13 @@ class GongguApp {
       month: Number(todayKey.slice(5, 7)),
       selectedDate: todayKey,
       itemFilterId: 'all',
+    };
+    this.lastNonPrintTab = 'ledger';
+    this.printState = {
+      basis: 'remaining',
+      size: 'small',
+      memberIds: null,
+      itemIds: null,
     };
 
     this.inAppInfo = detectInAppBrowser();
@@ -200,9 +216,12 @@ class GongguApp {
   }
 
   async syncRoute() {
-    const { groupId, tab } = parseRoute();
+    const { groupId, tab, basis, size } = parseRoute();
     const groupChanged = groupId !== this.currentGroupId;
+    if (tab !== 'print') this.lastNonPrintTab = tab;
     this.currentTab = tab;
+    if (basis) this.printState = { ...this.printState, basis };
+    if (size) this.printState = { ...this.printState, size };
 
     if (!groupChanged) {
       this.render();
@@ -219,6 +238,12 @@ class GongguApp {
     this.groupState = null;
     this.loadError = null;
     this.identityPromptShownFor = null;
+    this.printState = {
+      basis: basis || 'remaining',
+      size: size || 'small',
+      memberIds: null,
+      itemIds: null,
+    };
 
     if (groupId !== 'demo' && this.hasValidFirebaseConfig() && !this.remoteStore && !this.remoteInitError) {
       this.render();
@@ -427,6 +452,7 @@ class GongguApp {
 
   render() {
     const banner = this.renderInAppBanner();
+    this.rootEl.classList.toggle('print-mode', Boolean(this.currentGroupId && this.currentTab === 'print'));
 
     // 1) No room selected -> Onboarding
     if (!this.currentGroupId) {
@@ -532,6 +558,23 @@ class GongguApp {
     const store = this.activeStoreFor(gid);
     const ledger = computeLedger(this.groupState);
 
+    // Dedicated Print Sheet View (hides standard app header and bottom nav)
+    if (this.currentTab === 'print') {
+      const printView = renderPrintTab({
+        groupId: gid,
+        state: this.groupState,
+        ledger,
+        printState: this.printState,
+        onUpdatePrintState: (patch) => {
+          this.printState = { ...this.printState, ...patch };
+          this.render();
+        },
+        onBack: () => this.navigate(gid, this.lastNonPrintTab || 'ledger'),
+      });
+      this.rootEl.replaceChildren(...[banner, printView].filter(Boolean));
+      return;
+    }
+
     let tabContent;
     if (this.currentTab === 'today') {
       tabContent = renderTodayTab({
@@ -570,6 +613,7 @@ class GongguApp {
         onDeletePurchase: (pid) => store.deletePurchase(gid, pid),
         onAddSettlement: (s) => store.addSettlement(gid, s),
         onDeleteSettlement: (sid) => store.deleteSettlement(gid, sid),
+        onOpenPrint: () => this.navigate(gid, 'print'),
       });
     } else {
       tabContent = renderGroupTab({
@@ -584,6 +628,7 @@ class GongguApp {
         onOpenIdentitySheet: () => this.openIdentityPicker(true),
         onUpsertItem: (item) => store.upsertItem(gid, item),
         onUpdateSettings: (patch) => store.updateSettings(gid, patch),
+        onOpenPrint: () => this.navigate(gid, 'print'),
         onResetDemo: () => {
           localStorage.removeItem('gonggu_v1_group_demo');
           this.currentGroupId = null; // force fresh resubscribe

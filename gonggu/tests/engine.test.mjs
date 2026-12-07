@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   DEFAULT_SETTINGS,
+  QUICK_EMOJIS,
   normalizeSettings,
+  normalizeItemEmoji,
+  findDuplicateActiveItem,
   computeLedger,
   computeTransfers,
   computeMonthSummary,
@@ -553,4 +556,42 @@ test('13. 인쇄용 체크표: 50칸 열 접기 (25+25), 0개·초과 처리, po
   assert.equal(sheetPool.blocks[0].name, '공동');
   assert.equal(sheetPool.blocks[0].columns.find((c) => c.itemId === 'rice').cells.length, 14);
   assert.equal(sheetPool.blocks[0].columns.find((c) => c.itemId === 'chicken').cells.length, 6);
+});
+
+test('14. 이모지 정규화 헬퍼: 복합 이모지(ZWJ·국기) 1개 유지 및 빈값 기본 📦', () => {
+  assert.equal(QUICK_EMOJIS.length, 16);
+  assert.equal(normalizeItemEmoji(''), '📦');
+  assert.equal(normalizeItemEmoji('   '), '📦');
+  assert.equal(normalizeItemEmoji(null), '📦');
+  assert.equal(normalizeItemEmoji('🥚'), '🥚');
+  assert.equal(normalizeItemEmoji('🥚🍜'), '🥚');
+  assert.equal(normalizeItemEmoji('👨‍🍳'), '👨‍🍳');
+  assert.equal(normalizeItemEmoji('👨‍🍳🍚'), '👨‍🍳');
+  assert.equal(normalizeItemEmoji('🏳️‍🌈'), '🏳️‍🌈');
+  assert.equal(normalizeItemEmoji('🇰🇷'), '🇰🇷');
+  assert.equal(normalizeItemEmoji('  🇰🇷🇺🇸  '), '🇰🇷');
+});
+
+test('15. 메뉴 이름 중복 판정 헬퍼 (대소문자·공백 무시, 보관 품목 제외, 자기 자신 제외)', () => {
+  const list = [
+    { id: 'i1', name: '밥', archived: false },
+    { id: 'i2', name: '닭 가슴살', archived: false },
+    { id: 'i3', name: 'Protein Bar', archived: false },
+    { id: 'i4', name: '계란', archived: true },
+  ];
+
+  // 공백·대소문자 무시 일치
+  assert.equal(findDuplicateActiveItem(list, '닭가슴살')?.id, 'i2');
+  assert.equal(findDuplicateActiveItem(list, '  닭   가슴살 ')?.id, 'i2');
+  assert.equal(findDuplicateActiveItem(list, 'proteinbar')?.id, 'i3');
+
+  // 보관된 품목은 중복으로 치지 않음
+  assert.equal(findDuplicateActiveItem(list, '계란'), null);
+
+  // 자기 자신 수정 시 제외
+  assert.equal(findDuplicateActiveItem(list, '닭가슴살', 'i2'), null);
+  assert.equal(findDuplicateActiveItem(list, '밥', 'i2')?.id, 'i1');
+
+  // 빈 문자열
+  assert.equal(findDuplicateActiveItem(list, '   '), null);
 });

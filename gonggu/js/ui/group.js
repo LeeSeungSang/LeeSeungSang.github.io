@@ -7,6 +7,7 @@ import {
   getSortedMembers,
   getSortedItems,
 } from './common.js';
+import { openItemEditorSheet } from './item-editor.js';
 
 const QR_CDN_URL = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm';
 
@@ -132,122 +133,6 @@ function openMemberEditSheet({ member, activeCount, onUpdateMember }) {
     footerEl: [
       el('button', { type: 'button', className: 'btn', onClick: () => sheetRef && sheetRef.close() }, '취소'),
       el('button', { type: 'button', className: 'btn btn-primary', onClick: saveName }, '저장'),
-    ],
-  });
-}
-
-function openItemSheet({ existing = null, onSave }) {
-  const emojiInput = el('input', {
-    className: 'input',
-    type: 'text',
-    maxlength: '4',
-    placeholder: '🍚',
-    value: existing ? existing.emoji || '📦' : '📦',
-  });
-  const nameInput = el('input', {
-    className: 'input',
-    type: 'text',
-    maxlength: '40',
-    placeholder: '예: 계란, 단백질 셰이크',
-    value: existing ? existing.name : '',
-  });
-  const unitInput = el('input', {
-    className: 'input',
-    type: 'text',
-    maxlength: '8',
-    placeholder: '개',
-    value: existing ? existing.unit || '개' : '개',
-  });
-  const thresholdInput = el('input', {
-    className: 'input tabular',
-    type: 'number',
-    min: '0',
-    max: '999',
-    value: String(existing ? existing.lowStockThreshold ?? 3 : 3),
-  });
-  const packQtyInput = el('input', {
-    className: 'input tabular',
-    type: 'number',
-    min: '1',
-    max: '1000',
-    value: String(existing ? existing.defaultPackQty || 10 : 10),
-  });
-
-  let sheetRef = null;
-  const submit = async () => {
-    const name = nameInput.value.trim();
-    if (!name) {
-      showToast('품목 이름을 입력해 주세요.');
-      return;
-    }
-    await onSave({
-      ...(existing
-        ? {
-            id: existing.id,
-            sortOrder: existing.sortOrder,
-            archived: existing.archived,
-            createdAt: existing.createdAt,
-          }
-        : {}),
-      emoji: emojiInput.value.trim() || '📦',
-      name,
-      unit: unitInput.value.trim() || '개',
-      lowStockThreshold: Math.max(0, Math.round(Number(thresholdInput.value) || 0)),
-      defaultPackQty: Math.max(1, Math.round(Number(packQtyInput.value) || 10)),
-    });
-    if (sheetRef) sheetRef.close();
-    showToast(existing ? '품목을 수정했습니다.' : '품목을 추가했습니다.');
-  };
-
-  const archiveBtn = existing
-    ? el(
-        'button',
-        {
-          type: 'button',
-          className: `btn btn-block ${existing.archived ? 'btn-soft' : 'btn-danger-soft'}`,
-          onClick: async () => {
-            await onSave({ ...existing, archived: !existing.archived });
-            if (sheetRef) sheetRef.close();
-            showToast(existing.archived ? `${existing.name}을(를) 복구했습니다.` : `${existing.name}을(를) 보관했습니다.`);
-          },
-        },
-        existing.archived ? '품목 복구하기' : '품목 보관하기 (오늘 탭에서 숨김)'
-      )
-    : null;
-
-  const body = el(
-    'form',
-    {
-      className: 'form-stack',
-      onSubmit: (e) => {
-        e.preventDefault();
-        submit();
-      },
-    },
-    el(
-      'div',
-      { className: 'form-grid-2' },
-      el('div', { className: 'field' }, el('label', { className: 'field-label' }, '이모지'), emojiInput),
-      el('div', { className: 'field' }, el('label', { className: 'field-label' }, '단위'), unitInput)
-    ),
-    el('div', { className: 'field' }, el('label', { className: 'field-label' }, '품목 이름'), nameInput),
-    el(
-      'div',
-      { className: 'form-grid-2' },
-      el('div', { className: 'field' }, el('label', { className: 'field-label' }, '부족 알림 기준'), thresholdInput),
-      el('div', { className: 'field' }, el('label', { className: 'field-label' }, '기본 구매 묶음 수량'), packQtyInput)
-    ),
-    el('p', { className: 'field-hint' }, '부족 알림 기준을 0으로 설정하면 경고 배지를 끕니다.'),
-    archiveBtn ? el('hr', { style: { border: 'none', borderTop: '1px solid var(--border)', margin: '2px 0' } }) : null,
-    archiveBtn
-  );
-
-  sheetRef = openSheet({
-    title: existing ? '품목 편집' : '품목 추가',
-    bodyEl: body,
-    footerEl: [
-      el('button', { type: 'button', className: 'btn', onClick: () => sheetRef && sheetRef.close() }, '취소'),
-      el('button', { type: 'button', className: 'btn btn-primary', onClick: submit }, '저장'),
     ],
   });
 }
@@ -486,7 +371,7 @@ export function renderGroupTab({
         {
           type: 'button',
           className: 'btn btn-soft btn-sm',
-          onClick: () => openItemSheet({ onSave: onUpsertItem }),
+          onClick: () => openItemEditorSheet({ items, onSave: onUpsertItem }),
         },
         '+ 품목 추가'
       )
@@ -500,7 +385,7 @@ export function renderGroupTab({
           {
             type: 'button',
             className: 'list-row-btn',
-            onClick: () => openItemSheet({ existing: it, onSave: onUpsertItem }),
+            onClick: () => openItemEditorSheet({ existing: it, items, onSave: onUpsertItem }),
           },
           el(
             'div',

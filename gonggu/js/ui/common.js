@@ -83,7 +83,7 @@ export function openSheet({ title, bodyEl, footerEl = null, dismissible = true, 
   };
 
   const onKeyDown = (e) => {
-    if (e.key === 'Escape' && dismissible) close();
+    if (e.key === 'Escape' && dismissible && root.lastElementChild === backdrop) close();
   };
 
   const backdrop = el(
@@ -114,7 +114,7 @@ export function openSheet({ title, bodyEl, footerEl = null, dismissible = true, 
     )
   );
 
-  root.replaceChildren(backdrop);
+  root.appendChild(backdrop);
   window.addEventListener('keydown', onKeyDown);
   return { close };
 }

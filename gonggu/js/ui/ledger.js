@@ -1,9 +1,11 @@
 import {
   buildKakaoSummary,
   distributeEvenly,
+  findDuplicateActiveItem,
   findPurchasesMissingMembers,
   formatDateKey,
   formatKRW,
+  normalizeItemEmoji,
 } from '../engine.js';
 import {
   el,
@@ -15,6 +17,7 @@ import {
   getSortedMembers,
   getSortedItems,
 } from './common.js';
+import { buildQuickEmojiStrip, openItemEditorSheet } from './item-editor.js';
 
 function openPurchaseSheet({
   group,
@@ -22,30 +25,27 @@ function openPurchaseSheet({
   myMemberId,
   settings,
   existing = null,
+  onUpsertItem = null,
   onSave,
 }) {
   const activeMembers = getSortedMembers(group);
   const activeMemberIds = activeMembers.map((m) => m.id);
-  const selectableItems = getSortedItems(items, { includeArchived: Boolean(existing) });
-  if (selectableItems.length === 0 || activeMembers.length === 0) {
-    showToast('품목과 멤버를 먼저 추가해 주세요.');
+  if (activeMembers.length === 0) {
+    showToast('멤버를 먼저 추가해 주세요.');
     return;
   }
 
-  const defaultItem =
-    selectableItems.find((it) => existing && it.id === existing.itemId) || selectableItems[0];
+  // Mutable local copy of selectable items so in-sheet menu edits reflect immediately
+  const selectableItems = getSortedItems(items, { includeArchived: Boolean(existing) }).map((it) => ({ ...it }));
+  let selectedItemId =
+    (existing && selectableItems.find((it) => it.id === existing.itemId)?.id) ||
+    (selectableItems[0] && selectableItems[0].id) ||
+    null;
+  let isNewItemMode = selectableItems.length === 0;
 
-  const itemSelect = el(
-    'select',
-    { className: 'select' },
-    ...selectableItems.map((it) =>
-      el(
-        'option',
-        { value: it.id, selected: it.id === defaultItem.id },
-        `${it.emoji || '📦'} ${it.name} (${it.unit || '개'})`
-      )
-    )
-  );
+  const getSelectedItem = () => selectableItems.find((it) => it.id === selectedItemId) || null;
+
+  const defaultItem = getSelectedItem();
 
   const qtyInput = el('input', {
     className: 'input tabular',
@@ -53,7 +53,7 @@ function openPurchaseSheet({
     min: '1',
     max: '10000',
     step: '1',
-    value: String(existing ? existing.totalQty : defaultItem.defaultPackQty || 10),
+    value: String(existing ? existing.totalQty : (defaultItem && defaultItem.defaultPackQty) || 10),
   });
 
   const priceInput = el('input', {
@@ -137,17 +137,129 @@ function openPurchaseSheet({
     updateAllocHint();
   };
 
-  if (!existing) {
-    itemSelect.addEventListener('change', () => {
-      const chosen = selectableItems.find((it) => it.id === itemSelect.value);
-      if (chosen && chosen.defaultPackQty > 0) {
-        qtyInput.value = String(chosen.defaultPackQty);
-        refreshUnitPrice();
-        if (showAlloc && !allocDirty) applyEvenSplit();
-        else if (showAlloc) updateAllocHint();
+  // Menu chip selector + inline "+ 새 메뉴" creator (R5 Spec A)
+  const newEmojiInput = el('input', {
+    className: 'input emoji-input',
+    type: 'text',
+    placeholder: '📦',
+    value: '📦',
+    'aria-label': '새 메뉴 이모지',
+  });
+  const newNameInput = el('input', {
+    className: 'input',
+    type: 'text',
+    maxlength: '20',
+    placeholder: '예: 계란, 라면',
+    'aria-label': '새 메뉴 이름',
+  });
+  const newUnitInput = el('input', {
+    className: 'input unit-input',
+    type: 'text',
+    maxlength: '8',
+    placeholder: '개',
+    value: '개',
+    'aria-label': '새 메뉴 단위',
+  });
+  const { row: newEmojiStrip } = buildQuickEmojiStrip(newEmojiInput);
+
+  const newItemBox = el(
+    'div',
+    { className: 'new-menu-box' },
+    el(
+      'div',
+      { className: 'menu-input-row' },
+      newEmojiInput,
+      newNameInput,
+      newUnitInput
+    ),
+    newEmojiStrip
+  );
+
+  const menuChipsWrap = el('div', { className: 'menu-chip-wrap' });
+
+  const renderMenuPicker = () => {
+    const chipNodes = selectableItems.map((it) => {
+      const isSelected = !isNewItemMode && it.id === selectedItemId;
+      const chipBtn = el(
+        'button',
+        {
+          type: 'button',
+          className: `chip menu-chip ${isSelected ? 'active' : ''}`,
+          dataset: { menuId: it.id },
+          onClick: () => {
+            isNewItemMode = false;
+            selectedItemId = it.id;
+            if (!existing && it.defaultPackQty > 0) {
+              qtyInput.value = String(it.defaultPackQty);
+              refreshUnitPrice();
+              if (showAlloc && !allocDirty) applyEvenSplit();
+              else if (showAlloc) updateAllocHint();
+            }
+            renderMenuPicker();
+          },
+        },
+        `${it.emoji || '📦'} ${it.name}`
+      );
+
+      if (isSelected && onUpsertItem) {
+        return el(
+          'div',
+          { className: 'menu-chip-selected-group' },
+          chipBtn,
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'menu-chip-edit-btn',
+              'aria-label': `${it.name} 메뉴 편집`,
+              dataset: { action: 'edit-selected-menu' },
+              onClick: () => {
+                openItemEditorSheet({
+                  existing: it,
+                  items: selectableItems,
+                  onSave: onUpsertItem,
+                  onAfterSave: (updated) => {
+                    const idx = selectableItems.findIndex((x) => x.id === updated.id);
+                    if (idx >= 0) {
+                      selectableItems[idx] = { ...selectableItems[idx], ...updated };
+                    }
+                    renderMenuPicker();
+                  },
+                });
+              },
+            },
+            '✏️'
+          )
+        );
       }
+
+      return chipBtn;
     });
-  }
+
+    if (onUpsertItem) {
+      chipNodes.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            className: `chip menu-chip-add ${isNewItemMode ? 'active' : ''}`,
+            dataset: { action: 'toggle-new-menu' },
+            onClick: () => {
+              isNewItemMode = true;
+              renderMenuPicker();
+              setTimeout(() => newNameInput.focus(), 30);
+            },
+          },
+          '＋ 새 메뉴'
+        )
+      );
+    }
+
+    menuChipsWrap.replaceChildren(...chipNodes);
+    newItemBox.style.display = isNewItemMode ? 'flex' : 'none';
+  };
+
+  renderMenuPicker();
 
   let allocSection = null;
   if (showAlloc) {
@@ -267,7 +379,9 @@ function openPurchaseSheet({
   refreshUnitPrice();
 
   let sheetRef = null;
+  let submitting = false;
   const submit = async () => {
+    if (submitting) return;
     const totalQty = Number(qtyInput.value);
     const totalPrice = Number(priceInput.value);
     if (!Number.isFinite(totalQty) || totalQty <= 0) {
@@ -293,17 +407,74 @@ function openPurchaseSheet({
       }
     }
 
-    await onSave({
-      itemId: itemSelect.value,
-      totalQty: Math.round(totalQty),
-      totalPrice: Math.round(totalPrice),
-      paidBy: paidBySelect.value,
-      allocations,
-      date: dateInput.value || formatDateKey(),
-      note: noteInput.value.trim(),
-      createdBy: myMemberId || paidBySelect.value,
-    });
-    if (sheetRef) sheetRef.close();
+    let finalItemId = selectedItemId;
+    let matchedExistingItem = false;
+
+    if (isNewItemMode) {
+      const cleanName = newNameInput.value.trim().slice(0, 20);
+      if (!cleanName) {
+        showToast('새 메뉴 이름을 입력해 주세요.');
+        newNameInput.focus();
+        return;
+      }
+      const dup = findDuplicateActiveItem(items, cleanName);
+      if (dup) {
+        finalItemId = dup.id;
+        selectedItemId = dup.id;
+        isNewItemMode = false;
+        matchedExistingItem = true;
+        renderMenuPicker();
+        showToast('이미 있는 메뉴를 선택했어요');
+      } else {
+        if (!onUpsertItem) {
+          showToast('메뉴를 생성할 수 없습니다.');
+          return;
+        }
+        submitting = true;
+        try {
+          const created = await onUpsertItem({
+            emoji: normalizeItemEmoji(newEmojiInput.value),
+            name: cleanName,
+            unit: newUnitInput.value.trim().slice(0, 8) || '개',
+            lowStockThreshold: 3,
+            defaultPackQty: Math.round(totalQty),
+          });
+          if (!created || !created.itemId) {
+            throw new Error('메뉴 ID를 받지 못했습니다.');
+          }
+          finalItemId = created.itemId;
+        } catch {
+          submitting = false;
+          showToast('메뉴 생성에 실패했습니다. 구매를 등록하지 않았습니다.');
+          return;
+        }
+      }
+    } else if (!finalItemId) {
+      showToast('메뉴를 선택하거나 새 메뉴를 입력해 주세요.');
+      return;
+    }
+
+    submitting = true;
+    try {
+      await onSave(
+        {
+          itemId: finalItemId,
+          totalQty: Math.round(totalQty),
+          totalPrice: Math.round(totalPrice),
+          paidBy: paidBySelect.value,
+          allocations,
+          date: dateInput.value || formatDateKey(),
+          note: noteInput.value.trim(),
+          createdBy: myMemberId || paidBySelect.value,
+        },
+        { matchedExistingItem }
+      );
+      if (sheetRef) sheetRef.close();
+    } catch {
+      showToast('구매 저장에 실패했습니다.');
+    } finally {
+      submitting = false;
+    }
   };
 
   const body = el(
@@ -315,7 +486,13 @@ function openPurchaseSheet({
         submit();
       },
     },
-    el('div', { className: 'field' }, el('label', { className: 'field-label' }, '품목'), itemSelect),
+    el(
+      'div',
+      { className: 'field' },
+      el('label', { className: 'field-label' }, '메뉴'),
+      menuChipsWrap,
+      newItemBox
+    ),
     el(
       'div',
       { className: 'form-grid-2' },
@@ -516,6 +693,7 @@ export function renderLedgerTab({
   onDeletePurchase,
   onAddSettlement,
   onDeleteSettlement,
+  onUpsertItem,
   onOpenPrint,
 }) {
   const { group, items, purchases, settlements } = state;
@@ -808,9 +986,12 @@ export function renderLedgerTab({
               items,
               myMemberId,
               settings,
-              onSave: async (data) => {
+              onUpsertItem,
+              onSave: async (data, meta = {}) => {
                 await onAddPurchase(data);
-                showToast('공구 구매를 등록했습니다.');
+                if (!meta.matchedExistingItem) {
+                  showToast('공구 구매를 등록했습니다.');
+                }
               },
             }),
         },
@@ -881,9 +1062,12 @@ export function renderLedgerTab({
                         myMemberId,
                         settings,
                         existing: p,
-                        onSave: async (data) => {
+                        onUpsertItem,
+                        onSave: async (data, meta = {}) => {
                           await onUpdatePurchase(p.id, data);
-                          showToast('구매 내역을 수정했습니다.');
+                          if (!meta.matchedExistingItem) {
+                            showToast('구매 내역을 수정했습니다.');
+                          }
                         },
                       }),
                   },

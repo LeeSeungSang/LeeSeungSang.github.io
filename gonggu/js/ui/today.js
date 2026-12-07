@@ -7,6 +7,7 @@ import {
   getSortedMembers,
   getSortedItems,
 } from './common.js';
+import { openItemEditorSheet } from './item-editor.js';
 
 export function renderTodayTab({
   state,
@@ -16,6 +17,7 @@ export function renderTodayTab({
   onChangeActor,
   onAddLog,
   onDeleteLog,
+  onUpsertItem,
   onGoToPurchases,
 }) {
   const { group, items, logs } = state;
@@ -208,7 +210,25 @@ export function renderTodayTab({
             'div',
             { className: 'item-card-title-wrap' },
             el('span', { className: 'item-emoji', 'aria-hidden': 'true' }, item.emoji || '📦'),
-            el('h2', { className: 'item-name' }, item.name)
+            el('h2', { className: 'item-name' }, item.name),
+            onUpsertItem
+              ? el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'inline-edit-btn',
+                    'aria-label': `${item.name} 메뉴 편집`,
+                    dataset: { editItem: item.id },
+                    onClick: () =>
+                      openItemEditorSheet({
+                        existing: item,
+                        items,
+                        onSave: onUpsertItem,
+                      }),
+                  },
+                  '✏️'
+                )
+              : null
           ),
           badges.length > 0 ? el('div', { className: 'item-badges' }, ...badges) : null
         ),
@@ -288,7 +308,29 @@ export function renderTodayTab({
           el(
             'div',
             null,
-            el('h2', { className: 'item-name' }, item.name),
+            el(
+              'div',
+              { className: 'item-name-inline' },
+              el('h2', { className: 'item-name' }, item.name),
+              onUpsertItem
+                ? el(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'inline-edit-btn',
+                      'aria-label': `${item.name} 메뉴 편집`,
+                      dataset: { editItem: item.id },
+                      onClick: () =>
+                        openItemEditorSheet({
+                          existing: item,
+                          items,
+                          onSave: onUpsertItem,
+                        }),
+                    },
+                    '✏️'
+                  )
+                : null
+            ),
             el('div', { className: 'item-meta' }, metaText)
           )
         ),

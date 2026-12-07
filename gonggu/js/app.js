@@ -588,6 +588,7 @@ class GongguApp {
         },
         onAddLog: (log) => store.addLog(gid, log),
         onDeleteLog: (logId) => store.deleteLog(gid, logId),
+        onUpsertItem: (item) => store.upsertItem(gid, item),
         onGoToPurchases: () => this.navigate(gid, 'ledger'),
       });
     } else if (this.currentTab === 'calendar') {
@@ -613,6 +614,7 @@ class GongguApp {
         onDeletePurchase: (pid) => store.deletePurchase(gid, pid),
         onAddSettlement: (s) => store.addSettlement(gid, s),
         onDeleteSettlement: (sid) => store.deleteSettlement(gid, sid),
+        onUpsertItem: (item) => store.upsertItem(gid, item),
         onOpenPrint: () => this.navigate(gid, 'print'),
       });
     } else {

@@ -20,6 +20,43 @@ export const MEMBER_PALETTE = Object.freeze([
 
 export const MEAL_OPTIONS = Object.freeze(['아침', '점심', '저녁', '간식']);
 
+export const QUICK_EMOJIS = Object.freeze([
+  '🍚', '🍗', '🥚', '🍜', '🥛', '🍌', '🍎', '🥗',
+  '🍞', '🥩', '🐟', '🍠', '🧃', '☕', '🍫', '📦',
+]);
+
+/**
+ * Normalize an item emoji string to its first grapheme cluster.
+ * Preserves ZWJ sequences (👨‍🍳, 🏳️‍🌈) and regional indicator flags (🇰🇷).
+ * Returns '📦' when empty.
+ */
+export function normalizeItemEmoji(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '📦';
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const seg = new Intl.Segmenter('ko', { granularity: 'grapheme' });
+    for (const part of seg.segment(trimmed)) {
+      if (part.segment) return part.segment;
+    }
+  }
+  return Array.from(trimmed)[0] || '📦';
+}
+
+/**
+ * Find an active (non-archived) item with the same name, ignoring whitespace and case.
+ */
+export function findDuplicateActiveItem(items = [], name = '', excludeItemId = null) {
+  const key = String(name || '').replace(/\s+/g, '').toLowerCase();
+  if (!key) return null;
+  for (const it of items || []) {
+    if (!it || it.archived) continue;
+    if (excludeItemId && it.id === excludeItemId) continue;
+    const itKey = String(it.name || '').replace(/\s+/g, '').toLowerCase();
+    if (itKey === key) return it;
+  }
+  return null;
+}
+
 /**
  * Format Date or epoch ms to local YYYY-MM-DD.
  */
